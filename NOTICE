@@ -71,6 +71,21 @@ the upstream owner only):
   binutils GPL-3.0. Used as a build-time toolchain only.
 
 ------------------------------------------------------------------------
+examples/jrt_toolkit (edge streaming + tracking):
+------------------------------------------------------------------------
+
+No third-party source code. Implements, from the public specifications:
+RTP (RFC 3550) and its H.264 payload format (RFC 6184); H.264 Annex B
+access-unit boundaries (ITU-T H.264 s7.4.1.2.3); WebSocket (RFC 6455) with
+SHA-1 (FIPS 180-4) and Base64 (RFC 4648); NTP on-wire offset/delay
+(RFC 5905 s8); CRC-32 and CRC-8; the Hungarian algorithm, the 1-Euro filter
+(Casiez, Roussel, Vogel, CHI 2012) and SORT-style tracking (Bewley et al.,
+2016). Its scripts invoke, but do not distribute, GStreamer and the L4T
+multimedia plugins (device), FFmpeg/libx264 (x86 demo and benchmarks) and
+Playwright with Chrome (browser check). data/coco80.txt lists the 80 COCO
+category names.
+
+------------------------------------------------------------------------
 Original community work that started this project:
 ------------------------------------------------------------------------
 

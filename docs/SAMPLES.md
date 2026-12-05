@@ -318,3 +318,48 @@ date; systemctl list-timers 'jetson-clock-floor*'   # clock sane + offline guard
 # MAVLink watchdog stays disabled until a flight controller is attached:
 #   sudo systemctl enable --now jetson-mavlink-watchdog.service
 ```
+
+## 6. Edge streaming + tracking ([examples/jrt_toolkit/](https://github.com/silicondoritos/jetson-rt-stack/tree/main/examples/jrt_toolkit/))
+
+Camera to NVENC to any browser through a relay, with tracked objects drawn on top and latency reported per hop.
+Architecture, the latency policy and measured x86 results: [Edge Streaming + Tracking]({{ '/JRT_TOOLKIT' | relative_url }}).
+The device rows below are **pending**: the NVENC settings are field-proven, this example's binaries have not yet
+produced numbers on the board. Record what you get in that page.
+
+```bash
+cd ~/Documents/jetson-rt-stack/examples/jrt_toolkit
+make build && make test
+# expected: unit PASS (59 tests). web-stamp runs if node is installed, e2e-loopback
+# if ffmpeg with libx264 is (otherwise it reports Skipped). No SDK is needed to build.
+
+# Relay on the Jetson itself, then the encoder with the test pattern (no camera):
+make relay &
+make device RELAY=127.0.0.1:7000 SRC=test &
+# expected, jrt-push log every 5 s:
+#   in 30.0 fps ... | aus N keys M corrupt 0 | link up q 0 KB dropped 0 ... | rtp pkts N lost 0
+
+build/jrt-sub --relay 127.0.0.1:7001 --secs 30 --json jetson-test.json
+# expected: "discontinuities":0, "seq_gaps":0, ~900 frames; uplink/downlink/total_ms
+# percentiles in the JSON (record them)
+
+# Camera, with jrt-push pinned to an isolated core:
+make device RELAY=127.0.0.1:7000 SRC=argus W=1920 H=1080 FPS=30 KBPS=8000 CPU=3 RT=50
+```
+
+View from a laptop: `ssh -L 8080:localhost:8080 j@<jetson>`, then open `http://localhost:8080/?measure` (browsers
+expose WebCodecs only on https or localhost). The HUD shows uplink, downlink, transport and decode latency;
+`glass2glass` fills in when the camera films `stamp.html` on the viewing machine's screen.
+
+Tracked objects: run `build/jrt-track --labels data/coco80.txt` and add `OBJECTS=udp://127.0.0.1:5601` to
+`make device`. Any detector that sends one detection JSON per frame to `udp:5602` works
+([JRT1 Protocol]({{ '/JRT_PROTOCOL' | relative_url }}#objects)).
+
+Without the board (any Linux host with ffmpeg + libx264):
+
+```bash
+make demo              # synthetic camera + fake detector -> libx264 -> relay; open http://localhost:8080/?measure
+make bench             # loopback benchmark -> bench/loopback-*.json
+# reference (x86 VM, 2 vCPU, 720p30, 4 Mbit/s): transport p50 0.08 / p99 1.05 ms,
+# pixel-to-pixel in headless Chrome 9 to 11 ms p50, 0 discontinuities for the normal viewer
+# while a slow viewer is dropped for alone
+```

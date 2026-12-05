@@ -139,6 +139,7 @@ Each phase is independently opt-in on top of Layer 1. Phase 5 (OpenCV-CUDA, ROS 
 
 - **ZED X stereo camera**: in-tree `sl_zedx.ko`, MAX9296A deserializer enforced (MAX96712 disabled to prevent silent stereo corruption). The device-tree overlay loads at boot; the ZED SDK 5.3 userspace is a separate on-device install. Driver source is gated by a Stereolabs agreement. End-to-end verified live (2026-06-11): pyzed opens the camera (HD1200@30), 29.5 FPS stereo sustained, CUDA depth maps, after `scripts/install_zedx_daemons.sh` installs the BMI088/SPSC IMU modules, vendor daemons, and patched `libnvisppg.so` (see [Drivers]({{ '/DRIVERS' | relative_url }}) §1.4-1.5).
 - **C++ camera-to-NPU samples**: a lean detector (`zedx_metis_infer`, 37 to 92 FPS on the live camera) and a full sensor-fusion app (`zedx_metis_fusion`: detection + stereo depth + skeletons + IMU pose + tracking, 46 to 53 FPS with all features via the `--depth-every` cadence, NVENC `--record`). See [ZED X + Metis C++]({{ '/ZEDX_METIS_CPP' | relative_url }}) and the measured dataset in [Benchmarks]({{ '/BENCHMARKS' | relative_url }}).
+- **Edge streaming + tracking**: camera to NVENC to any browser through a relay, tracked objects drawn on top, latency reported per hop; drop-to-next-IDR queues with a bounded delay per viewer. SDK-free C++20 (`examples/jrt_toolkit`), verified end to end on x86; device numbers pending. See [Edge Streaming + Tracking]({{ '/JRT_TOOLKIT' | relative_url }}).
 - **DMABUF zero-copy**: ZED X to Tegra ISP to CMA to Metis by dma-buf FD, no CPU memcpy on the hot path (design goal: not yet achieved on this Voyager build, see [DMABUF zero-copy]({{ '/DMABUF_ZEROCOPY' | relative_url }})).
 - **OpenCV 4.10 with CUDA**: built against CUDA 12.6, cuDNN 9.3, `CUDA_ARCH_BIN=8.7` (sm_87, Orin Ampere). Cached `.deb` for units 2 to N. Stock `apt python3-opencv` ships without CUDA.
 - **ROS 2 Humble + Isaac ROS 3.2 + Nav2**: cuVSLAM visual SLAM, nvblox 3D occupancy, Hybrid-A* planning, pinned to isolated cores. JetPack 6.2 is the validated platform for this line. See [Compatibility]({{ '/COMPATIBILITY' | relative_url }}).
@@ -252,6 +253,7 @@ The docs, grouped by reader journey.
 - [Samples & Tests]({{ '/SAMPLES' | relative_url }}): every gauntlet, camera sample, and inference demo, with expected outputs.
 - [ZED X + Metis C++]({{ '/ZEDX_METIS_CPP' | relative_url }}): the detector and sensor-fusion samples, `--depth-every` tuning, NVENC `--record`.
 - [Benchmarks]({{ '/BENCHMARKS' | relative_url }}): measured throughput, GPU load, power, and thermals; regenerate with `scripts/bench_zedx_metis.sh`.
+- [Edge Streaming + Tracking]({{ '/JRT_TOOLKIT' | relative_url }}): live H.264 to browsers through a relay with tracked-object overlay and per-hop latency; [JRT1 Protocol]({{ '/JRT_PROTOCOL' | relative_url }}) is its wire format.
 - [AV stack]({{ '/AV_STACK' | relative_url }}): ROS 2, Isaac ROS, cuVSLAM, nvblox, Nav2.
 
 **Operations**

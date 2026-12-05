@@ -35,6 +35,7 @@ Phase 6 (fleet manufacturing) ships as scripts and remains unexercised:
 
 - **Stereolabs ZED X** stereo camera via **ZED Link Mono** (MAX9296A GMSL2), verified live: 29.5 FPS stereo + CUDA depth (see `scripts/install_zedx_daemons.sh`)
 - **C++ camera-to-NPU samples**: a lean detector at 37 to 92 FPS on the live camera and a full sensor-fusion app (detection + depth + skeletons + IMU pose + tracking) at 46 to 53 FPS with all features via `--depth-every`, plus NVENC `--record`. See [`docs/ZEDX_METIS_CPP.md`](docs/ZEDX_METIS_CPP.md) and the measured dataset in [`docs/BENCHMARKS.md`](docs/BENCHMARKS.md)
+- **Edge streaming + tracking**: camera to NVENC to any browser through a relay, tracked objects drawn on top, latency reported per hop. SDK-free C++20 in [`examples/jrt_toolkit`](examples/jrt_toolkit), verified end to end on x86 (transport p50 0.08 ms); device numbers pending. See [`docs/JRT_TOOLKIT.md`](docs/JRT_TOOLKIT.md)
 - **ROS 2 Humble + Isaac ROS + Nav2**: cuVSLAM visual SLAM, nvblox 3D occupancy, Hybrid A* planning. Installed from apt (Isaac ROS 3.2, `isaac.download.nvidia.com` repo); mission dry-run spawns all 6 nodes
 - Fleet manufacturing + golden-image clone workflow for N identical units (not yet exercised)
 
@@ -232,6 +233,7 @@ The complete map of every doc, grouped by reader journey, is on the [docs site f
 | [`docs/SAMPLES.md`](docs/SAMPLES.md) | How to run every gauntlet, camera sample, and inference demo, with expected outputs |
 | [`docs/ZEDX_METIS_CPP.md`](docs/ZEDX_METIS_CPP.md) | The C++ ZED X to Metis samples: lean detector + sensor fusion, `--depth-every` tuning, NVENC `--record` |
 | [`docs/BENCHMARKS.md`](docs/BENCHMARKS.md) | Measured FPS / GPU / power / thermal dataset, reproducible via `scripts/bench_zedx_metis.sh` |
+| [`docs/JRT_TOOLKIT.md`](docs/JRT_TOOLKIT.md) | Edge streaming + tracking example: relay, drop-to-IDR latency policy, tracker overlay, per-hop latency; wire format in [`docs/JRT_PROTOCOL.md`](docs/JRT_PROTOCOL.md) |
 | [`docs/VERIFICATION_REPORT.md`](docs/VERIFICATION_REPORT.md) | Audit of every magic value/URL/CONFIG against vendor sources (May 2026) |
 
 **Reference**

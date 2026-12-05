@@ -20,7 +20,7 @@ The harness needs the samples built (`examples/zedx_metis_cpp/build`), the model
 {: .important }
 The Metis must be up before you benchmark: `date` must read 2020 or later. On a 1970 clock the NPU never delivers interrupts (`axl IRQ MSI timeout`) and every Metis row fails. See [Operations]({{ '/OPERATIONS' | relative_url }}#0-the-golden-rule-the-clock-must-be-sane--2020) §0 and [Troubleshooting]({{ '/TROUBLESHOOTING' | relative_url }}#h-13-metis-enumerates-in-lspci-but-axl-irq-msi-timeout-floods-dmesg) H-13.
 
-See [ZED X + Metis C++]({{ '/ZEDX_METIS_CPP' | relative_url }}) for the architecture and [Samples & Tests]({{ '/SAMPLES' | relative_url }}) for run commands.
+See [ZED X + Metis C++]({{ '/ZEDX_METIS_CPP' | relative_url }}) for the architecture and [Samples & Tests]({{ '/SAMPLES' | relative_url }}) for run commands. Streaming latency (transport, pixel-to-pixel, slow-viewer isolation) is measured separately in [Edge Streaming + Tracking]({{ '/JRT_TOOLKIT' | relative_url }}) §8.
 
 ## Method
 

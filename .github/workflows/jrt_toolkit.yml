@@ -1,0 +1,45 @@
+name: jrt_toolkit
+
+# Build + test examples/jrt_toolkit on x86_64 and aarch64. The example is
+# SDK-free, so the full suite (unit, web, end-to-end loopback with libx264)
+# runs on stock runners; only the NVENC capture path needs a Jetson.
+
+on:
+  push:
+    branches: [main]
+    paths: ['examples/jrt_toolkit/**', '.github/workflows/jrt_toolkit.yml']
+  pull_request:
+    paths: ['examples/jrt_toolkit/**', '.github/workflows/jrt_toolkit.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04,     arch: x86_64 }
+          - { os: ubuntu-24.04-arm, arch: aarch64 }
+    runs-on: ${{ matrix.os }}
+    name: ${{ matrix.arch }}
+    defaults:
+      run:
+        working-directory: examples/jrt_toolkit
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Install build + test deps
+        run: sudo apt-get update && sudo apt-get install -y ninja-build ffmpeg
+      - name: ASan + UBSan, all tests
+        run: |
+          cmake -S . -B build-asan -G Ninja -DCMAKE_BUILD_TYPE=Debug -DJRT_SANITIZE=ON
+          cmake --build build-asan
+          ctest --test-dir build-asan --output-on-failure
+      - name: Release, all tests
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build
+          ctest --test-dir build --output-on-failure
