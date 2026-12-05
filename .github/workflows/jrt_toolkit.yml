@@ -1,0 +1,88 @@
+name: jrt_toolkit
+
+# Build + test examples/jrt_toolkit (C++23) on x86_64 and aarch64 with GCC 14
+# and Clang 18, under ASan + UBSan, ThreadSanitizer and Release. The example
+# is SDK-free, so the full suite runs on stock runners: unit tests, the web
+# stamp codec, the end-to-end loopback (libx264), fMP4 conformance against
+# ffmpeg, the multi-stream relay with real HLS/DASH clients and recording,
+# and a 32-camera scale run. Only the NVENC capture path needs a Jetson.
+
+on:
+  # main is always one commit with no parent, so GitHub cannot tell which paths a push changed and a
+  # paths filter would skip every run: build on every push to main, and on demand.
+  push:
+    branches: [main]
+  workflow_dispatch:
+  pull_request:
+    paths: ['examples/jrt_toolkit/**', '.github/workflows/jrt_toolkit.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: jrt-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04,     arch: x86_64,  cc: gcc-14,   cxx: g++-14 }
+          - { os: ubuntu-24.04,     arch: x86_64,  cc: clang-18, cxx: clang++-18 }
+          - { os: ubuntu-24.04-arm, arch: aarch64, cc: gcc-14,   cxx: g++-14 }
+    runs-on: ${{ matrix.os }}
+    name: ${{ matrix.arch }} ${{ matrix.cxx }}
+    env:
+      CC: ${{ matrix.cc }}
+      CXX: ${{ matrix.cxx }}
+    defaults:
+      run:
+        working-directory: examples/jrt_toolkit
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22 }
+      - name: Install build + test deps
+        run: sudo apt-get update && sudo apt-get install -y ninja-build ffmpeg g++-14 clang-18 libssl-dev
+      - name: ASan + UBSan, all tests
+        # x86_64 only: on the arm runner, GCC's ASan build ran CPU-bound code ~100x slower than on x86
+        # (unit tests 420 s vs 4.5 s, the scale test could not keep up), which tests the runner, not the
+        # code. aarch64 still builds and runs everything below in Release.
+        if: matrix.arch == 'x86_64'
+        run: |
+          cmake -S . -B build-asan -G Ninja -DCMAKE_BUILD_TYPE=Debug -DJRT_SANITIZE=ON
+          cmake --build build-asan
+          ctest --test-dir build-asan --output-on-failure
+      - name: Release, all tests
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build
+          ctest --test-dir build --output-on-failure
+
+  tsan:
+    # The writer thread, read pool, MPSC queues and the network loop, with the
+    # relay itself under TSan in the live check (any report fails the run).
+    runs-on: ubuntu-24.04
+    name: x86_64 clang++-18 TSan
+    env:
+      CC: clang-18
+      CXX: clang++-18
+      TSAN_OPTIONS: halt_on_error=1:second_deadlock_stack=1
+    defaults:
+      run:
+        working-directory: examples/jrt_toolkit
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22 }
+      - name: Install build + test deps
+        run: sudo apt-get update && sudo apt-get install -y ninja-build ffmpeg clang-18 libssl-dev
+      - name: Allow TSan's shadow mapping (6.x kernels randomize too many mmap bits)
+        run: sudo sysctl vm.mmap_rnd_bits=28
+      - name: TSan, all tests
+        run: |
+          cmake -S . -B build-tsan -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DJRT_TSAN=ON
+          cmake --build build-tsan
+          ctest --test-dir build-tsan --output-on-failure -E scale

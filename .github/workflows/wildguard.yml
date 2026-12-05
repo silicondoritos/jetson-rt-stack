@@ -1,0 +1,65 @@
+name: wildguard
+
+# examples/wildguard: unit tests on the Python versions JetPack 6 and 7 ship
+# (3.10, 3.12) and the current one, then the end-to-end run against the real
+# jrt_toolkit binaries: jrt-synth -> jrt-track -> wildguard, and the verifier
+# pulling live frames from jrt-relay's LL-HLS (with a stand-in VLM endpoint).
+
+on:
+  # main is always one commit with no parent, so GitHub cannot tell which paths a push changed and a
+  # paths filter would skip every run: build on every push to main, and on demand.
+  push:
+    branches: [main]
+  workflow_dispatch:
+  pull_request:
+    paths: ['examples/wildguard/**', 'examples/jrt_toolkit/**', '.github/workflows/wildguard.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wildguard-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unit:
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ['3.10', '3.12', '3.13']
+    runs-on: ubuntu-24.04
+    name: unit, Python ${{ matrix.python }}
+    defaults:
+      run:
+        working-directory: examples/wildguard
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: { python-version: '${{ matrix.python }}' }
+      - name: tomli on 3.10 (TOML site configs)
+        if: matrix.python == '3.10'
+        run: pip install tomli
+      - run: python -W error::ResourceWarning -m unittest discover -s tests -p 'test_wildguard.py' -v
+      - name: vector index with numpy (the run above had none)
+        if: matrix.python == '3.12'
+        run: pip install numpy && python -W error::ResourceWarning -m unittest tests.test_wildguard.Vectors -v
+      - run: python -m wildguard demo --days 14
+
+  e2e:
+    runs-on: ubuntu-24.04
+    name: end to end with jrt_toolkit
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: { python-version: '3.12' }
+      - name: Install build + test deps
+        run: sudo apt-get update && sudo apt-get install -y ninja-build ffmpeg g++-14
+      - name: Build jrt_toolkit apps
+        working-directory: examples/jrt_toolkit
+        env: { CC: gcc-14, CXX: g++-14 }
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build
+      - name: End to end
+        working-directory: examples/wildguard
+        run: JRT_BIN=$GITHUB_WORKSPACE/examples/jrt_toolkit/build python -m unittest tests.test_e2e -v

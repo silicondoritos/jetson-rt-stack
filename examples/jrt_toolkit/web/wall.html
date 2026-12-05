@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>jrt camera wall</title>
+<link rel="icon" href="data:,">
+<style>
+  :root { --fg: #e8e6e3; --dim: #8a8780; --accent: #7fd18b; --warn: #e5b45a; --bad: #e0675f; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #0b0b0b; color: var(--fg); font: 12px/1.4 ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+  header { display: flex; gap: 16px; align-items: baseline; padding: 8px 12px; color: var(--dim); }
+  header b { color: var(--fg); font-weight: 600; }
+  #grid { display: grid; gap: 4px; padding: 0 4px 4px; grid-template-columns: repeat(var(--cols, 4), 1fr); }
+  .tile { position: relative; background: #000; aspect-ratio: 16 / 9; overflow: hidden; cursor: pointer; }
+  .tile canvas { width: 100%; height: 100%; object-fit: contain; display: block; }
+  .tile .label { position: absolute; left: 0; right: 0; bottom: 0; padding: 3px 6px; background: linear-gradient(transparent, rgba(0,0,0,.8)); white-space: pre; }
+  .tile .dot { color: var(--bad); } .tile.live .dot { color: var(--accent); } .tile.stale .dot { color: var(--warn); }
+  a { color: inherit; }
+</style>
+</head>
+<body>
+  <header><b>camera wall</b><span id="sum"></span><span>click a tile to open it · <a href="index.html">viewer</a></span></header>
+  <div id="grid"></div>
+<script type="module">
+// Every live stream on the relay as a WebCodecs tile: one WebSocket and one
+// hardware decoder per camera, drawn as frames decode. ?max=N caps the tiles
+// (default 16); ?t= passes the token. Per-tile: fps and capture-to-display
+// latency (uplink + downlink + decode), the same numbers as the viewer's HUD.
+import { TYPE, FLAG, parseFrame, pingFrame, parsePing, codecFromAnnexB, ClockSync, Window } from "./wire.js";
+
+const params = new URLSearchParams(location.search);
+const token = params.get("t") || "";
+const max = Math.max(1, Number(params.get("max")) || 16);
+const host = params.get("relay") || location.host;
+const http = `${location.protocol}//${host}`, wsb = `${location.protocol === "https:" ? "wss" : "ws"}://${host}`;
+const grid = document.getElementById("grid"), sum = document.getElementById("sum");
+const tiles = new Map();
+const nowNs = () => performance.now() * 1e6;
+const fmt = (x, d = 0) => (Number.isFinite(x) ? x.toFixed(d) : "--");
+
+class Tile {
+  constructor(name) {
+    this.name = name;
+    this.el = document.createElement("div");
+    this.el.className = "tile";
+    this.el.innerHTML = `<canvas width="640" height="360"></canvas><div class="label"></div>`;
+    this.el.onclick = () => { location.href = `index.html?s=${encodeURIComponent(name)}${token ? "&t=" + encodeURIComponent(token) : ""}`; };
+    this.canvas = this.el.firstChild;
+    this.ctx = this.canvas.getContext("2d", { alpha: false, desynchronized: true });
+    this.label = this.el.lastChild;
+    this.sync = new ClockSync();
+    this.lat = new Window();
+    this.fps = [];
+    this.pending = new Map();
+    this.connect();
+  }
+  connect() {
+    const q = new URLSearchParams({ s: this.name });
+    if (token) q.set("t", token);
+    this.ws = new WebSocket(`${wsb}/ws?${q}`);
+    this.ws.binaryType = "arraybuffer";
+    this.ws.onopen = () => { this.ping = setInterval(() => this.ws.readyState === 1 && this.ws.send(pingFrame(1, nowNs())), 1000); };
+    this.ws.onmessage = (ev) => this.onMessage(ev);
+    this.ws.onclose = () => { clearInterval(this.ping); this.reset(); if (!this.closed) setTimeout(() => this.connect(), 1000); };
+  }
+  close() { this.closed = true; this.ws.close(); this.el.remove(); }
+  reset() { if (this.dec && this.dec.state !== "closed") this.dec.close(); this.dec = null; this.needKey = true; }
+  onMessage(ev) {
+    const f = parseFrame(ev.data);
+    if (!f) return;
+    if (f.type === TYPE.PONG) { const p = parsePing(f.payload); if (p) this.sync.add(p.t1, p.t2, p.t3, nowNs()); return; }
+    if (f.type !== TYPE.VIDEO) return;
+    const key = (f.flags & FLAG.KEY) !== 0, catchup = (f.flags & FLAG.CATCHUP) !== 0;
+    if (key && !this.dec) {
+      if (!("VideoDecoder" in window)) return;
+      this.dec = new VideoDecoder({ output: (fr) => this.onFrame(fr), error: () => this.reset() });
+      this.dec.configure({ codec: codecFromAnnexB(f.payload) || "avc1.42E01F", optimizeForLatency: true });
+      this.needKey = false;
+    }
+    if (!this.dec || (this.needKey && !key)) return;
+    if (!key && !catchup && this.dec.decodeQueueSize > 3) { this.needKey = true; return; }
+    this.needKey = false;
+    const rx = performance.now();
+    let transport = NaN;
+    if (!catchup && this.sync.valid && f.uplinkUs >= 0) transport = f.uplinkUs / 1000 + (nowNs() - this.sync.toLocal(f.relayNs)) / 1e6;
+    this.pending.set(f.seq, { rx, transport, catchup });
+    if (this.pending.size > 64) this.pending.delete(this.pending.keys().next().value);
+    try { this.dec.decode(new EncodedVideoChunk({ type: key ? "key" : "delta", timestamp: f.seq, data: f.payload })); }
+    catch { this.reset(); }
+  }
+  onFrame(fr) {
+    const p = this.pending.get(fr.timestamp);
+    this.pending.delete(fr.timestamp);
+    if (!p || p.catchup) return fr.close();
+    const now = performance.now();
+    if (Number.isFinite(p.transport)) this.lat.add(p.transport + (now - p.rx));
+    if (this.canvas.width !== fr.displayWidth) { this.canvas.width = fr.displayWidth; this.canvas.height = fr.displayHeight; }
+    this.ctx.drawImage(fr, 0, 0);
+    fr.close();
+    this.fps.push(now);
+    this.last = now;
+  }
+  render() {
+    const now = performance.now();
+    this.fps = this.fps.filter((t) => now - t < 1000);
+    const live = this.last && now - this.last < 1000;
+    this.el.className = "tile" + (live ? " live" : this.last ? " stale" : "");
+    this.label.innerHTML = `<span class="dot">●</span> ${this.name}  ${this.canvas.width}x${this.canvas.height}  ${this.fps.length} fps  ${fmt(this.lat.pct(0.5), 1)} ms`;
+    return { live, fps: this.fps.length, lat: this.lat.pct(0.5) };
+  }
+}
+
+async function refresh() {
+  let list = [];
+  try {
+    const r = await fetch(`${http}/api/streams${token ? "?t=" + encodeURIComponent(token) : ""}`, { cache: "no-store" });
+    list = (await r.json()).streams.filter((s) => s.live).map((s) => s.name).sort().slice(0, max);
+  } catch { return; }
+  for (const [n, t] of tiles) if (!list.includes(n)) { t.close(); tiles.delete(n); }
+  for (const n of list) if (!tiles.has(n)) { const t = new Tile(n); tiles.set(n, t); }
+  [...tiles.keys()].sort().forEach((n) => grid.appendChild(tiles.get(n).el));
+  grid.style.setProperty("--cols", String(Math.min(8, Math.ceil(Math.sqrt(Math.max(1, tiles.size))))));
+}
+
+setInterval(() => {
+  const r = [...tiles.values()].map((t) => t.render());
+  const live = r.filter((x) => x.live);
+  const lat = live.map((x) => x.lat).filter(Number.isFinite).sort((a, b) => a - b);
+  sum.textContent = `${live.length}/${tiles.size} live · ${live.reduce((a, x) => a + x.fps, 0)} fps decoded · median latency ${fmt(lat[lat.length >> 1], 1)} ms`;
+  window.__wall = { tiles: tiles.size, live: live.length, fps: live.reduce((a, x) => a + x.fps, 0), latencyMs: lat };
+}, 500);
+setInterval(refresh, 3000);
+refresh();
+</script>
+</body>
+</html>

@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>jrt stamp</title>
+<link rel="icon" href="data:,">
+<style>
+  html, body { margin: 0; height: 100%; background: rgb(235,235,235); overflow: hidden; }
+  canvas { display: block; }
+  p { position: fixed; bottom: 8px; left: 12px; margin: 0; font: 13px ui-monospace, Menlo, monospace; color: #555; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<p>Point the camera at this page (head-on, stamp filling most of the frame), open the viewer on this
+same machine and press M. The display's own refresh delay appears on both sides and largely cancels.</p>
+<script type="module">
+  import { drawStamp, footprintW, nowWallMs } from "./stamp.js";
+  const c = document.getElementById("c");
+  const ctx = c.getContext("2d", { alpha: false, desynchronized: true });
+  function size() { c.width = innerWidth; c.height = innerHeight; }
+  addEventListener("resize", size);
+  size();
+  function tick() {
+    const cell = Math.max(4, Math.floor((c.width * 0.92) / footprintW(1)));
+    const barH = Math.floor(c.height * 0.45);
+    const x = Math.floor((c.width - footprintW(cell)) / 2);
+    const y = Math.floor(c.height * 0.15);
+    const t = nowWallMs();
+    ctx.fillStyle = "rgb(235,235,235)";
+    ctx.fillRect(0, 0, c.width, c.height);
+    drawStamp(ctx, x, y, cell, barH, Math.floor(t) >>> 0);
+    ctx.fillStyle = "#222";
+    ctx.font = `${Math.floor(c.height * 0.08)}px ui-monospace, Menlo, monospace`;
+    ctx.fillText(String(Math.floor(t) % 100000).padStart(5, "0") + " ms", x, y + barH + cell * 4 + c.height * 0.09);
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+</script>
+</body>
+</html>

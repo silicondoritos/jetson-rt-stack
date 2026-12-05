@@ -1,0 +1,106 @@
+# WildGuard site: four cameras on one edge box. Coordinates are normalized to the frame:
+# [0,1] x [0,1], origin top-left. Zones are tested against each object's ground point
+# (bottom centre of its box), so draw them on the ground.
+
+[site]
+name = "example-reserve"
+relay = "http://127.0.0.1:8080"      # jrt-relay: clip links and live keyframes for the verifier
+# relay_token = "..."                # if jrt-relay runs with --token
+db = "wildguard.db"
+
+[rules]
+min_visit_s = 1.0                    # shorter visits are noise
+close_after_s = 2.0                  # a visit ends this long after its object was last seen
+loiter_s = 60                        # this long in one zone is loitering
+crawl_aspect = 1.3                   # person box wider than tall (in pixels): prone or crawling
+crawl_min_frac = 0.5
+night = ["19:00", "06:00"]
+alert_classes = ["person", "vehicle"]
+alert_cooldown_s = 120
+
+# Detector labels to site classes (COCO defaults are built in; add your own model's labels here).
+[classes]
+pickup = "vehicle"
+rhino = "wildlife"
+
+[[camera]]
+name = "c1"
+objects = "udp://127.0.0.1:5711"     # this camera's jrt-track --out
+night_alert = false                  # the gate road has traffic at night; zones and lines still alert
+# forward = "udp://127.0.0.1:5601"   # pass objects on to jrt-push --objects for the browser overlay
+  [[camera.zone]]
+  name = "gate-road"
+  polygon = [[0.0, 0.55], [1.0, 0.55], [1.0, 1.0], [0.0, 1.0]]
+  tags = ["road", "gate"]
+  [[camera.line]]
+  name = "gate"
+  points = [[0.5, 0.5], [0.5, 1.0]]
+  alert = false                      # a counting line: "how many vehicles crossed the gate"
+
+[[camera]]
+name = "c2"
+objects = "udp://127.0.0.1:5712"
+  [[camera.zone]]
+  name = "fence-north"
+  polygon = [[0.0, 0.7], [1.0, 0.7], [1.0, 1.0], [0.0, 1.0]]
+  perimeter = true
+  restricted = true
+  [[camera.line]]
+  name = "wire"
+  points = [[0.0, 0.85], [1.0, 0.85]]
+  tags = ["fence"]
+
+[[camera]]
+name = "c3"
+objects = "udp://127.0.0.1:5713"
+  [[camera.zone]]
+  name = "waterhole"
+  polygon = [[0.1, 0.4], [0.9, 0.4], [0.9, 0.95], [0.1, 0.95]]
+
+[[camera]]
+name = "c4"
+objects = "udp://127.0.0.1:5714"
+  [[camera.zone]]
+  name = "sector-4"
+  polygon = [[0.0, 0.3], [1.0, 0.3], [1.0, 1.0], [0.0, 1.0]]
+  restricted = true
+
+# Optional model stages. Any OpenAI-compatible endpoint (NVIDIA NIM, vLLM, llama.cpp server, Ollama).
+# Leave a section out and that stage is off; everything else still works.
+#
+# [models.vlm]                       # verifies alerts on a 1 s clip (4 frames at 4 fps)
+# url = "http://127.0.0.1:8000/v1"
+# model = "nvidia/Cosmos-Reason2-8B"
+# frames = 4
+# fps = 4
+# timeout_s = 20                     # hold severity 1-2 alerts this long for a verdict
+#
+# [models.llm]                       # words answers; plans tool calls for free-form questions
+# url = "http://127.0.0.1:8001/v1"
+# model = "nvidia/NVIDIA-Nemotron-Nano-9B-v2"
+#
+# [models.embed]                     # semantic search next to full-text search
+# url = "http://127.0.0.1:8002/v1"
+# model = "nvidia/llama-3.2-nv-embedqa-1b-v2"
+# dimensions = 512                   # Matryoshka models: shorter vectors, less memory
+# backfill_idle_s = 10               # idle this long: embed events with no vector or a changed text
+#
+# [models.clip]                      # image vectors: each new object's crop; "white pickup" without a VLM
+# url = "http://127.0.0.1:8003/v1"
+# model = "nvidia/nvclip"
+# lag_s = 3                          # crop covers where the object was over this long (live edge lag)
+# margin = 0.15
+# queue = 16
+
+[lora]
+transport = "stdout"                 # stdout | udp://HOST:PORT (wildguard lora-sim) | meshtastic[:/dev/ttyUSB0]
+sf = 9
+bw_hz = 125000
+cr = 1                               # 4/5
+duty_cycle = 0.01                    # EU868 g1 sub-band: 1 %
+binary = false                       # true: zlib with the alert dictionary (raw LoRa, not Meshtastic text)
+mtu = 200
+  [lora.alias]
+  fence-north = "fenceN"
+  gate-road = "gate"
+  waterhole = "water"
