@@ -1,0 +1,9 @@
+build/
+build-*/
+bench/
+compile_commands.json
+.cache/
+*.h264
+*.png
+node_modules/
+__pycache__/
